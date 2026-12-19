@@ -44,16 +44,16 @@ actuator isolation before changes. The initial SIH setup used PX4 v1.14.3.
 - [x] Back up the original board parameters.
 - [x] Configure SIH Quadrotor X and verify simulated sensors and outputs.
 - [x] Measure disarmed CPU, RAM and work queue rates over USB.
-- [ ] Align Mini firmware with PX4 v1.18.0 and repeat the hardware baseline.
-- [ ] Maintain separate SIH settings under `px4/params/sih/`.
-- [ ] Verify closed-loop flight on the SIH board.
+- [x] Align Mini firmware with PX4 v1.18.0 and repeat the hardware baseline.
+- [x] Maintain separate SIH settings under `px4/params/sih/`.
+- [x] Verify closed-loop flight on the SIH board.
 
 #### 2.5 Hardware communications
 
 - [ ] Obtain a compatible TELEM2 USB-UART adapter.
 - [ ] Check firmware/message compatibility and verify serial XRCE-DDS.
 - [ ] Measure latency, jitter, throughput and processor load.
-- [ ] Evaluate feeding simulated Vicon poses back into SIH.
+- [x] Evaluate simulated Vicon input to SIH over USB. Verified the pose path only, with EV fusion off. See README for timing limits.
 
 ### Phase 3 — Vicon realism and robustness
 
@@ -78,11 +78,25 @@ actuator isolation before changes. The initial SIH setup used PX4 v1.14.3.
 
 ### Phase 5 — Recover Vision 01
 
+#### 5.1 Hardware inventory and onboard software
+
 - [ ] Inventory hardware and back up the complete original system.
 - [ ] Upgrade UP Core to Ubuntu 24.04.
 - [ ] Install ROS 2 Jazzy and the XRCE-DDS Agent.
 - [ ] Assess Structure Core camera compatibility.
 - [ ] Upgrade Pixhawk 6C firmware.
+
+#### 5.2 Whole-aircraft SIH on Vision 01
+
+- [ ] Back up flight parameters and maintain a separate Vision 01 SIH profile.
+- [ ] Remove propellers, physically isolate ESCs and actuators, and verify simulated outputs on the onboard Pixhawk 6C.
+- [ ] Verify UP Core startup, ROS 2, XRCE-DDS and the installed UART link after a cold boot.
+- [ ] Feed timestamped SIH ground truth through the simulated Vicon source and onboard pose bridge. Verify EKF2 fusion without GNSS.
+- [ ] Exercise simulated takeoff, hover, trajectory tracking, landing and disarm. Record timing, resource use and recovery after a link interruption.
+
+#### 5.3 Restore flight configuration and accept Vision 01
+
+- [ ] Stop simulated inputs, restore the aircraft flight profile, reboot and verify SIH is disabled before reconnecting actuators.
 - [ ] Calibrate sensors and Vicon rigid-body frames.
 - [ ] Verify real Vicon fusion.
 - [ ] Complete bench checks and flight acceptance.
@@ -109,12 +123,12 @@ actuator isolation before changes. The initial SIH setup used PX4 v1.14.3.
 
 | Priority | Work | Hardware |
 | --- | --- | --- |
-| P0 | Parameter regression, commit and push | None |
-| P1 | Mini firmware alignment, SIH profiles and closed-loop SIH | Mini |
+| P0 | Parameter regression, commit and push (complete) | None |
+| P1 | Mini firmware alignment, SIH profiles and closed-loop SIH (complete) | Mini |
 | P1 | Stock PX4 control architecture | None |
 | P2 | Vicon simulation improvements and custom controllers | None for SITL |
 | P3 | UART and DDS measurements | Mini and USB-UART adapter |
-| P3 | Aircraft recovery and model identification | PX4 Vision |
+| P3 | Aircraft recovery, whole-aircraft SIH and model identification | PX4 Vision |
 | P4 | External HITL | As needed |
 
 Phases 3 and 4 can proceed independently while hardware is unavailable.

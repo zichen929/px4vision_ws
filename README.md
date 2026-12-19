@@ -164,8 +164,8 @@ Use one `PARAM_NAME numeric_value` pair per line. Comments start with `#`.
 The launcher reads common settings first, then the selected profile. The last
 value for each name wins. It passes these settings to PX4 via `PX4_PARAM_*`
 at startup. Restart SITL to apply edits. These files use a two-column format
-specific to the launcher. Keep QGC exports in `px4/QGC/`. The reserved
-`px4/params/sih/` and `px4/params/controllers/` directories are not loaded.
+specific to the launcher. Keep QGC exports in `px4/QGC/`. SITL does not load
+`px4/params/sih/` or `px4/params/controllers/`.
 
 Run one of the following commands. Interactive sessions stop with Ctrl+C.
 For QGroundControl, use its local UDP link on port 14550 with the simulator alone.
@@ -223,12 +223,48 @@ errors. This baseline does not establish real flight performance.
 
 ### Pixhawk 6C Mini bench
 
-The separate Mini was left in disarmed quadrotor SIH on its installed PX4 v1.14.3
-(SYS_AUTOSTART 1100, SYS_HITL 2). The board used its own simulated sensors including
-GPS. It did not run the Gazebo flight or receive Vicon. Do not use the SIH
-parameters on aircraft. Original board parameters were backed up outside Git.
+The dedicated Mini runs the workspace PX4 v1.18.0 FMUv6C build (935addf1d6).
+It is configured for onboard SIH Quadrotor X, with simulated GNSS. Keep ESCs and
+actuators disconnected. Back up the board before any changes. Never apply bench
+settings to the aircraft. Both parameter backups and raw measurements stay outside Git.
 
-Ten USB console cpuload samples averaged 19.19% CPU and 25.10% RAM. One work queue
-snapshot showed 800 Hz rate control, 200 Hz attitude control, 99.4 Hz position
-control and 200 Hz EKF2. These are disarmed measurements with the XRCE client
-stopped. TELEM2 testing is pending a separate UART adapter.
+[mini_quad.params](px4/params/sih/mini_quad.params) records the 12 selected settings
+for this bench. It is a two-column comparison profile, not a full QGC restore file.
+To check a five-column QGC export offline without touching USB, run
+
+```bash
+python3 scripts/sih/check_params.py /path/to/mini-export.params
+```
+
+For a new bench setup, select SIH Quadrotor X (1100), reboot and confirm
+SYS_HITL=2, simulator_sih running, pwm_out_sim using HIL_ACT, valid local position
+and a passing preflight check. The v1.18.0 upgrade preserved the selected airframe.
+The USB flight check used the PX4 console's takeoff and land commands, with an
+intervening position hold and normal automatic disarm. Only the onboard model
+was used. No Gazebo, Vicon aiding or TELEM2 link participated in this flight.
+
+| Disarmed SIH measurement | v1.14.3 | v1.18.0 |
+| --- | ---: | ---: |
+| CPU, 10 cpuload samples | 19.19% | 25.11% |
+| RAM, 10 cpuload samples | 25.10% | 26.94% |
+| Rate control | 800 Hz | 800 Hz |
+| Attitude control | 200 Hz | 200 Hz |
+| Position control | 99.4 Hz | 100 Hz |
+| EKF2 | 200 Hz | 200 Hz |
+
+The rates are work queue snapshots. XRCE-DDS was stopped. These short samples
+do not establish worst-case latency. On the v1.18.0 flight the takeoff target was
+2.5 m. From seconds 17–23 of the recording, 150 samples averaged 2.548 m above
+initial ground truth and 2.490 m for EKF local height (-z). Telemetry ended with
+a landed, disarmed heartbeat confirmed separately from the pose samples.
+
+#### Simulated Vicon feasibility
+
+A separate disarmed USB check requested HIL_STATE_QUATERNION at 25 Hz.
+The host converted SIH latitude, longitude and altitude to local NED relative
+to the first sample, retained the FRD attitude and returned pose-only MAVLink
+ODOMETRY (VISION). PX4 published vehicle_visual_odometry. EKF2_EV_CTRL remained
+zero. This checks the input route only. The stream has quantized geographic
+coordinates and time_usec was zero. For accurate timing, export the original
+timestamped local position and attitude ground truth before evaluating fusion.
+Do not use EKF estimates as simulated measurements. TELEM2 and serial DDS are pending.
