@@ -84,3 +84,52 @@ Five consecutive estimator_status_flags samples reported cs_ev_pos. The PX4
 listener for estimator_aid_src_ev_pos reported fused=True and innovation_rejected=False.
 This checks horizontal position fusion with simulated sensors. It does not
 validate real tracking, vertical or yaw fusion, flight dynamics or airworthiness.
+
+## Gazebo Vicon simulation
+
+Build the ROS workspace as above, including vicon_simulator (Jazzy gz_transport_vendor
+and gz_msgs_vendor, Gazebo Harmonic). Use three terminals from the workspace root.
+In each, source the workspace and select the same simulation-only domain and partition.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source ros2_ws/install/setup.bash
+export ROS_DOMAIN_ID=91 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+export GZ_IP=127.0.0.1 GZ_PARTITION=visionlink18
+```
+
+1. Start the agent with `MicroXRCEAgent udp4 -p 18941`.
+2. Run `ros2 launch vicon_simulator vicon_simulator.launch.py`.
+3. Launch the official model in a fresh, temporary SITL root to isolate simulation parameters.
+
+```bash
+b="$PWD/px4/PX4-Autopilot/build/px4_sitl_default"
+(
+  set -e
+  cd "$(mktemp -d)"
+  cp "$b/rootfs/gz_env.sh" .
+  HEADLESS=1 PX4_SIM_MODEL=gz_px4vision PX4_UXRCE_DDS_PORT=18941 \
+    PX4_PARAM_EKF2_EV_CTRL=1 PX4_PARAM_UXRCE_DDS_SYNCT=0 "$b/bin/px4" "$b/etc"
+)
+```
+
+The simulator selects model `px4vision_0` from `/world/default/pose/info`.
+It publishes map-frame ENU/FLU poses on `/vicon/vision01/vision01` at 50 Hz of
+simulation time, limited by Gazebo updates. Override world, model, rate_hz,
+vicon_topic or ev_topic as launch arguments. The existing vicon_to_px4_ev node
+converts to NED/FRD and publishes on `/fmu/in/vehicle_visual_odometry`.
+Run only one pose source and bridge per vehicle. The ideal source bypasses the
+DataStream SDK and does not model noise, latency or marker offsets.
+
+Gazebo stamps and PX4 SITL share simulation time. Disable XRCE host clock correction
+only for this simulation. Keep hardware time synchronization separate.
+This test enables horizontal external position fusion alongside default sensors.
+In the PX4 shell, check `listener vehicle_visual_odometry` for recent samples and
+`listener estimator_aid_src_ev_pos` for advancing time_last_fuse, fused=True and
+innovation_rejected=False. No arming or GCS is required. Use `shutdown` in PX4
+and Ctrl+C in the other terminals. If the headless server remains running, stop it
+from the same Gazebo partition with the following command.
+
+```bash
+gz service -s /server_control --reqtype gz.msgs.ServerControl --reptype gz.msgs.Boolean --timeout 2000 --req "stop: true"
+```

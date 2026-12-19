@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>vicon_simulator</name>
+  <version>0.1.0</version>
+  <description>Ideal Vicon pose source for PX4 Vision in Gazebo Harmonic</description>
+  <maintainer email="yo12@ualberta.ca">px4vision</maintainer>
+  <license>MIT</license>
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <depend>rclcpp</depend>
+  <depend>geometry_msgs</depend>
+  <depend>gz_transport_vendor</depend>
+  <depend>gz_msgs_vendor</depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>vicon_px4_bridge</exec_depend>
+  <export><build_type>ament_cmake</build_type></export>
+</package>

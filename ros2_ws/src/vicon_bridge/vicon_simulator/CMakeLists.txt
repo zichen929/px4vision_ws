@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.8)
+project(vicon_simulator)
+
+find_package(ament_cmake REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(gz_transport_vendor REQUIRED)
+find_package(gz_msgs_vendor REQUIRED)
+find_package(gz-transport13 REQUIRED)
+find_package(gz-msgs10 REQUIRED)
+
+add_executable(vicon_simulator src/vicon_simulator.cpp)
+target_compile_features(vicon_simulator PRIVATE cxx_std_17)
+ament_target_dependencies(vicon_simulator rclcpp geometry_msgs)
+target_link_libraries(vicon_simulator gz-transport13::core gz-msgs10::core)
+install(TARGETS vicon_simulator DESTINATION lib/${PROJECT_NAME})
+install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
+ament_package()
