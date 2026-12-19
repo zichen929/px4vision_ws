@@ -133,3 +133,102 @@ from the same Gazebo partition with the following command.
 ```bash
 gz service -s /server_control --reqtype gz.msgs.ServerControl --reptype gz.msgs.Boolean --timeout 2000 --req "stop: true"
 ```
+
+## GNSS-denied SITL
+
+After building PX4 SITL and the ROS packages, open a fresh Bash terminal and run:
+
+```bash
+cd ~/Workspace/px4vision_ws
+source /opt/ros/jazzy/setup.bash
+source ros2_ws/install/setup.bash
+```
+
+The launcher starts Gazebo, PX4 SITL, Micro XRCE-DDS Agent, the Vicon simulator
+and the pose bridge together. Skip the manual three-terminal procedure above.
+Run one session at a time. The launcher
+uses ROS domain 93, localhost discovery, XRCE UDP 18943 and PX4 instance 0.
+The simulator runs a temporary copy of px4vision without NavSat. Both profiles
+disable GNSS and optical flow fusion and use Gazebo sample time without XRCE
+clock correction. Keep these settings separate from real aircraft.
+
+| Profile | External pose fusion | Other references |
+| --- | --- | --- |
+| `vicon_pose` (default) | XYZ and yaw | Vision height reference, no barometer, magnetometer or range fusion |
+| `vicon_xy` (optional comparison) | Horizontal position | Barometer and magnetometer |
+
+Edit [common.params](px4/params/sitl/common.params) for shared settings and
+[vicon_pose.params](px4/params/sitl/vicon_pose.params) or
+[vicon_xy.params](px4/params/sitl/vicon_xy.params) for profile overrides.
+Use one `PARAM_NAME numeric_value` pair per line. Comments start with `#`.
+The launcher reads common settings first, then the selected profile. The last
+value for each name wins. It passes these settings to PX4 via `PX4_PARAM_*`
+at startup. Restart SITL to apply edits. These files use a two-column format
+specific to the launcher. Keep QGC exports in `px4/QGC/`. The reserved
+`px4/params/sih/` and `px4/params/controllers/` directories are not loaded.
+
+Run one of the following commands. Interactive sessions stop with Ctrl+C.
+For QGroundControl, use its local UDP link on port 14550 with the simulator alone.
+
+```bash
+# Interactive Gazebo GUI with Vicon XYZ and yaw
+python3 scripts/sitl/run.py --gui
+
+# Headless simulation without an automatic flight
+python3 scripts/sitl/run.py
+
+# Automated headless flight with Vicon XYZ and yaw
+python3 scripts/sitl/run.py --flight
+```
+
+For an optional horizontal-only comparison, run
+`python3 scripts/sitl/run.py --profile vicon_xy --flight`.
+
+The `--flight` option automatically arms only the spawned SITL process via its console.
+It sends a test GCS heartbeat to localhost and streams local NED position and yaw
+targets via pymavlink (UDP 14540/14580). No velocity feedforward is used.
+The stock controller flies a takeoff, hover, north and height steps, yaw step,
+circle, figure eight and hold before landing and automatic disarm.
+This is a simulation test. Do not route its UDP ports to hardware.
+
+After the automated flight finishes, replace the example path below with the
+directory printed after `Run directory:` at startup. Pass the whole directory
+containing `reference.csv` and `log/` to the analyzer.
+
+```bash
+python3 scripts/sitl/analyze.py /tmp/vision-vicon_pose-REPLACE_WITH_RUN_ID
+```
+
+Analysis uses pyulog, NumPy, SciPy and Matplotlib. It checks the fusion and
+arm/landing sequence, prints phase-wise RMSE and saves tracking.png. The tracking
+error compares sent positions with Gazebo truth at command times, including lag.
+Attitude error is the angle of the relative rotation. Preserve the run directory
+outside /tmp to retain results.
+
+### Phase 2 baseline (2026-12-18)
+
+PX4 v1.18.0 stock controller, Gazebo Harmonic, profile `vicon_pose`, ideal Vicon at 50 Hz.
+The simulated vehicle took off, tracked the commands, landed and disarmed.
+No GNSS, optical flow or auxiliary global position fusion was observed.
+The table reports a single run, including command transients, with no lag compensation.
+
+| Segment | EKF position RMSE (m) | EKF velocity RMSE (m/s) | Attitude RMSE (deg) | Tracking RMSE (m) |
+| --- | ---: | ---: | ---: | ---: |
+| Hover (6 s after takeoff segment) | 0.00993 | 0.01754 | 0.16245 | 0.05531 |
+| Circle (1 m radius, 16 s) | 0.01299 | 0.02220 | 0.20532 | 0.66356 |
+| Figure eight (20 s) | 0.01531 | 0.02678 | 0.17106 | 0.57158 |
+
+The curved trajectories show substantial tracking error despite small estimation
+errors. This baseline does not establish real flight performance.
+
+### Pixhawk 6C Mini bench
+
+The separate Mini was left in disarmed quadrotor SIH on its installed PX4 v1.14.3
+(SYS_AUTOSTART 1100, SYS_HITL 2). The board used its own simulated sensors including
+GPS. It did not run the Gazebo flight or receive Vicon. Do not use the SIH
+parameters on aircraft. Original board parameters were backed up outside Git.
+
+Ten USB console cpuload samples averaged 19.19% CPU and 25.10% RAM. One work queue
+snapshot showed 800 Hz rate control, 200 Hz attitude control, 99.4 Hz position
+control and 200 Hz EKF2. These are disarmed measurements with the XRCE client
+stopped. TELEM2 testing is pending a separate UART adapter.

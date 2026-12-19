@@ -1,0 +1,4 @@
+# Gazebo SITL only. PX4 and the pose source share simulation time.
+EKF2_GPS_CTRL 0
+EKF2_OF_CTRL 0
+UXRCE_DDS_SYNCT 0
