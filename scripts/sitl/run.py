@@ -6,6 +6,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -51,7 +52,7 @@ def main():
     parser.add_argument('--profile', choices=PROFILES, default='vicon_pose',
                         help='Vicon fusion profile (default: %(default)s)')
     parser.add_argument('--gui', action='store_true')
-    parser.add_argument('--flight', action='store_true', help='run the SITL-only tracking test')
+    parser.add_argument('--flight', action='store_true', help='run the shared tracking test')
     args = parser.parse_args()
     run = Path(tempfile.mkdtemp(prefix=f'vision-{args.profile}-'))
     print('Run directory:', run, flush=True)
@@ -78,12 +79,13 @@ def main():
     try:
         start('agent', 'MicroXRCEAgent', 'udp4', '-p', '18943')
         start('bridge', 'ros2', 'launch', 'vicon_simulator', 'vicon_simulator.launch.py')
-        px = start('px', BUILD / 'bin/px4', BUILD / 'etc', stdin=subprocess.PIPE,
-                   env=dict(os.environ, **params, PX4_SIM_MODEL='gz_px4vision',
-                            PX4_UXRCE_DDS_PORT='18943'))
+        start('px', BUILD / 'bin/px4', BUILD / 'etc', stdin=subprocess.PIPE,
+              env=dict(os.environ, **params, PX4_SIM_MODEL='gz_px4vision',
+                       PX4_UXRCE_DDS_PORT='18943'))
         if args.flight:
-            from flight import fly
-            fly(px, run)
+            subprocess.run([sys.executable, ROOT / 'scripts/offboard/flight.py',
+                            '--connection', 'udpin:127.0.0.1:14540', '--frame', 'local',
+                            '--run', run, '--execute'], check=True)
         else:
             print('Ctrl+C to stop', flush=True)
             while all(p.poll() is None for p in children):

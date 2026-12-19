@@ -184,12 +184,49 @@ python3 scripts/sitl/run.py --flight
 For an optional horizontal-only comparison, run
 `python3 scripts/sitl/run.py --profile vicon_xy --flight`.
 
-The `--flight` option automatically arms only the spawned SITL process via its console.
-It sends a test GCS heartbeat to localhost and streams local NED position and yaw
-targets via pymavlink (UDP 14540/14580). No velocity feedforward is used.
-The stock controller flies a takeoff, hover, north and height steps, yaw step,
-circle, figure eight and hold before landing and automatic disarm.
-This is a simulation test. Do not route its UDP ports to hardware.
+### Shared Offboard experiment
+
+`--flight` launches [flight.py](scripts/offboard/flight.py) with `--frame local --execute`
+and writes the reference in the SITL run directory. The runner still owns simulator
+startup and shutdown. Keep UDP 14540/14580 isolated from hardware.
+For a separate client, start SITL without `--flight`, then use another terminal:
+
+```bash
+# Check the heartbeat and local position without issuing flight commands
+python3 scripts/offboard/flight.py --connection udpin:127.0.0.1:14540
+
+# Run on the local simulator. Use its printed run directory for analysis.
+python3 scripts/offboard/flight.py --connection udpin:127.0.0.1:14540 --frame local --execute --run /tmp/vision-vicon_pose-REPLACE_WITH_RUN_ID
+```
+
+The same client accepts a serial device with pyserial installed. These examples
+only check telemetry. Verify the actual device, baud rate and system ID first.
+
+```bash
+python3 scripts/offboard/flight.py --connection /dev/ttyACM0
+python3 scripts/offboard/flight.py --connection /dev/ttyUSB0 --baud 921600 --system 1
+```
+
+Use a dedicated MAVLink link carrying HEARTBEAT and LOCAL_POSITION_NED, separate
+from XRCE-DDS. The first PX4 autopilot heartbeat selects the system unless
+`--system` is specified. Use only one vehicle per link. The default SITL endpoint
+accepts packets from localhost port 14580 only.
+
+**`--execute` switches to Offboard, arms and flies automatically.** The client
+sends a GCS heartbeat, checks command acknowledgements and streams local NED
+position and yaw at a nominal 50 Hz without velocity or acceleration feedforward.
+The sequence is takeoff, hover, north and height steps, yaw step, circle, figure
+eight, hold and land. It waits for automatic disarm. Stopping the script does
+not command a landing. Hardware flight acceptance is pending.
+
+The standalone default `--frame relative` translates XYZ by the first local
+position. Yaw stays absolute. `--frame local` uses the PX4 local NED origin,
+which must be aligned with the lab frame for fixed lab targets.
+Without `--run`, the client creates a temporary output directory. An existing
+`reference.csv` is never overwritten. The CSV records estimated PX4 boot time
+(`seconds`) and the host monotonic send time (`sent_monotonic`, seconds).
+
+### SITL analysis
 
 After the automated flight finishes, replace the example path below with the
 directory printed after `Run directory:` at startup. Pass the whole directory

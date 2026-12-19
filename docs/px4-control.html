@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PX4 Vision · 多旋翼控制链路</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#162842;font:15px/1.6 system-ui,sans-serif}main,header{width:min(1120px,94%);margin:auto}header,nav,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}header{padding:22px 0;border-bottom:1px solid #d5dce6}b,code,small,a{font:13px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}b{font-weight:700;letter-spacing:1px}small{color:#566983}h1{font-size:clamp(24px,4vw,36px);margin:24px 0 2px}p{margin:6px 0 18px;color:#485b73}button{font:inherit;cursor:pointer;background:white;color:inherit;border:1px solid #ced7e4;border-radius:10px;padding:7px 14px}button:hover,button:focus-visible{border-color:#2865db;outline:2px solid #92baff}section{display:grid;grid-template-columns:1.1fr 1fr;gap:24px;align-items:start}article,aside{padding:22px;border-radius:18px;background:white;border:1px solid #dce3ed}aside{position:sticky;top:12px}nav{margin-bottom:16px}nav b{color:#255ab7}.flow{background:radial-gradient(#dce3ee .8px,transparent 1px) 0 0/15px 15px}
+.node{display:flex;width:100%;text-align:left;align-items:center;gap:12px;padding:10px 14px;box-shadow:0 3px 5px #14234206}.node strong{font-size:16px}.node small{display:block}.node b{color:#285cbd;background:#e8f0ff;border-radius:6px;padding:5px 7px}.node span:last-child{margin-left:auto;color:#526889;font-size:13px}.node[aria-pressed=true]{border-color:#2461d2;background:#eaf2ff;box-shadow:0 0 0 1px #2461d2}.wire{margin:0 0 0 32px;padding:9px 0 9px 19px;border-left:2px solid #5889db;position:relative;color:#2557a5}.wire:after{content:"";position:absolute;bottom:0;left:-6px;border:5px solid transparent;border-top:7px solid #5889db;border-bottom:0}.wire code{display:block}.feed,.feed b{color:#007564}.feed[aria-pressed=true]{background:#e2f8f3;border-color:#008573;box-shadow:0 0 0 1px #008573}.feed b{background:#d9f6ef}.return{margin:12px 0;padding:10px 14px;border-left:2px dashed #008573;color:#007564;background:#f0faf8;font-size:13px}h2{margin:0;font-size:23px}h3{font-size:14px;margin:18px 0 8px}.formula{background:#142944;color:#cee4ff;border-radius:10px;padding:16px;font:14px/1.8 monospace;white-space:pre-wrap;overflow-wrap:anywhere}.signal{display:grid;grid-template-columns:65px 1fr;padding:9px 0;border-bottom:1px solid #e6ebf2;font-size:13px}.signal code{color:#225bc4}.signal .fb{color:#007564}a{display:block;color:#235cba;padding:3px 0}footer{padding:18px 0 30px;color:#586c84;font-size:13px}#detail{scroll-margin-top:10px}
+@media(max-width:800px){section{grid-template-columns:1fr}article,aside{padding:15px}aside{position:static}.node span:last-child{display:none}header small{font-size:11px}.wire{margin-left:22px}#back{display:block}}
+@media(min-width:801px){#back{display:none}}
+</style>
+<header><b>✣　PX4 VISION　/　01</b><small>PHASE 4.1　·　PX4 v1.18.0</small></header>
+<main><h1>从轨迹指令到四个电机</h1>
+<p>多旋翼 Offboard 位置控制 · 选择节点查看计算过程、uORB 话题和源码。蓝色表示指令，绿色表示反馈。</p>
+<section><article class="flow" id="map"><nav><b>01 — 05　控制链路</b><small>--flight · vicon_pose</small></nav><div id="chain"></div>
+<div class="return">↳ Gazebo 更新机体运动 → 模拟 IMU 与虚拟 Vicon 分别提供反馈</div><div id="feedback"></div>
+<div class="return">↗ EKF2 局部位置、速度 → 02　·　姿态 → 03<br>↗ 陀螺仪处理后的角速度 → 04<br>↗ 分配器饱和反馈 → 04</div>
+</article>
+<aside id="detail"><nav><b id="count"></b><div><button id="prev" aria-label="上一个节点">←</button> <button id="next" aria-label="下一个节点">→</button></div></nav><div id="info" aria-live="polite"></div><a href="#map" id="back">↑ 返回控制链路</a></aside></section>
+<footer>静态源码导览 · 无实时遥测，不连接飞控。公式省略部分限幅、滤波和保护逻辑。页面可离线使用，源码链接需联网。<br>依据 px4vision_ws/scripts/offboard/flight.py 与 PX4-Autopilot @ 935addf1d6。</footer></main>
+<script>
+const data=[
+['轨迹指令','mavlink_receiver','NED · m / rad','trajectory_setpoint',
+'在 --flight 的 Offboard 阶段，flight.py 通过 MAVLink 发送局部位置与偏航目标。接收器将有效字段发布到 uORB。只开 --gui 时，脚本不会发送这组目标。',
+'SET_POSITION_TARGET_LOCAL_NED\nmask 0x9F8 → x, y, z, yaw\n起飞目标 (0, 0, −1.5) m，yaw = π/2',
+'速度、加速度与偏航角速度被掩码忽略。报文中的零不代表控制器收到零速度目标。NED 的 z 轴向下。','MAVLink · SET_POSITION_TARGET_LOCAL_NED','',['modules/mavlink/mavlink_receiver.cpp:1182']],
+['位置与速度控制','mc_pos_control','P → PID','vehicle_attitude_setpoint',
+'位置误差经过比例控制得到速度目标，速度环再计算加速度目标。结合重力、悬停推力和倾斜限制，控制器生成期望姿态与机体系推力。',
+'v_sp = Kp · (p_sp − p) + v_ff\na_sp = Kv · (v_sp − v) + I − Kd · dv/dt + a_ff',
+'当前轨迹未提供 v_ff 和 a_ff。可用 vehicle_local_position_setpoint 观察内部速度与加速度目标，和 trajectory_setpoint 对照。','trajectory_setpoint','vehicle_local_position',['modules/mc_pos_control/PositionControl/PositionControl.cpp:127','modules/mc_pos_control/PositionControl/PositionControl.cpp:143','modules/mc_pos_control/PositionControl/PositionControl.cpp:207']],
+['姿态控制','mc_att_control','四元数 → rad/s','vehicle_rates_setpoint',
+'姿态环比较参考四元数与估计姿态。优先对齐推力方向，再按权重处理偏航误差，生成机体系三轴角速度目标。',
+'姿态参考 + 当前姿态 → 姿态误差\n比例反馈 + 角速度前馈 → ω_sp',
+'推力随 thrust_body 字段传递。姿态环计算角速度目标，推力不参与姿态误差的比例计算。','vehicle_attitude_setpoint','vehicle_attitude',['modules/mc_att_control/AttitudeControl/AttitudeControl.cpp:151','modules/mc_att_control/mc_att_control_main.cpp:376']],
+['角速度控制','mc_rate_control','PID + FF','vehicle_torque_setpoint\nvehicle_thrust_setpoint',
+'以机体角速度更新触发计算。角速度误差产生比例和积分项，微分项使用测得的角加速度。推力与力矩分别发布。',
+'e = ω_sp − ω\nτ = Kp · e + I − Kd · dω/dt + Kff · ω_sp',
+'这里的速率前馈与轨迹速度前馈是不同的项。分配器报告无法实现的力矩方向，用于限制积分累积。','vehicle_rates_setpoint','vehicle_angular_velocity\ncontrol_allocator_status',['lib/rate_control/rate_control.cpp:71','modules/mc_rate_control/MulticopterRateControl.cpp:203']],
+['控制分配','control_allocator','归一化输出','actuator_motors',
+'力矩目标触发分配器读取推力目标。根据各电机的安装位置、推力方向与反扭矩特性，分配器计算各电机的归一化指令。',
+'力矩目标 + 推力目标 → 控制分配\n→ 电机指令 u₁, u₂, u₃, u₄',
+'actuator_motors 不是实测转速。输出驱动将指令交给仿真执行器。分配器另行发布 control_allocator_status，供角速度环处理饱和。','vehicle_torque_setpoint\nvehicle_thrust_setpoint','',['modules/control_allocator/ControlAllocator.cpp:719','modules/control_allocator/ControlAllocator.cpp:640']],
+['外部定位与状态估计','vicon_simulator → vicon_px4_bridge → EKF2','XYZ + yaw','vehicle_local_position\nvehicle_attitude',
+'虚拟 Vicon 从 Gazebo 获取位姿，桥接节点转换坐标并经 XRCE-DDS 送入 PX4。EKF2 融合外部观测和惯性数据，给位置环与姿态环提供状态。',
+'PoseStamped → VehicleOdometry\n→ /fmu/in/vehicle_visual_odometry\nEKF2_EV_CTRL = 11 = 1 + 2 + 8',
+'默认融合水平位置、高度和偏航。横滚与俯仰没有作为外部姿态直接融合。角速度环另用陀螺仪处理链路。','vehicle_visual_odometry\nvehicle_imu','',['modules/uxrce_dds_client/dds_topics.yaml:185','modules/ekf2/EKF2.cpp:2404']]
+];
+const $=id=>document.getElementById(id),num=i=>String(i+1).padStart(2,'0');
+let active=1;
+data.forEach(([title,module,unit,out],i)=>{
+const b=document.createElement('button');
+b.className='node'+(i===5?' feed':'');
+b.innerHTML='<b>'+num(i)+'</b><div><strong>'+title+'</strong><small>'+module+'</small></div><span>'+unit+'</span>';
+b.onclick=()=>{show(i);if(matchMedia('(max-width:800px)').matches)$('detail').scrollIntoView()};
+$(i===5?'feedback':'chain').append(b);
+if(i<5)$('chain').insertAdjacentHTML('beforeend','<div class="wire"><code>'+out.replaceAll('\n','<br>')+'</code></div>');
+});
+function show(i){
+active=(i+data.length)%data.length;
+const [title,module,unit,out,desc,formula,note,input,feedback,src]=data[active];
+document.querySelectorAll('.node').forEach((b,j)=>b.setAttribute('aria-pressed',j===active));
+$('count').textContent='节点 '+num(active)+' / 06';
+const row=(label,value,green=false)=>value?'<div class="signal">'+label+'<code class="'+(green?'fb':'')+'">'+value.replaceAll('\n','<br>')+'</code></div>':'';
+$('info').innerHTML='<h2>'+title+'</h2><small>'+module+'</small><p>'+desc+'</p><div class="formula">'+formula+'</div><h3>信号接口</h3>'+row('输入',input,active===5)+row('反馈',feedback,true)+row('输出',out,active===5)+'<h3>读图提示</h3><p>'+note+'</p><h3>源码定位 ↗</h3>'+src.map(s=>{const [path,line]=s.split(':');return '<a target="_blank" rel="noopener" href="https://github.com/PX4/PX4-Autopilot/blob/935addf1d6bec6e955b155494a52e7eb4b750eb3/src/'+path+'#L'+line+'">'+path.split('/').pop()+':'+line+'</a>'}).join('');
+}
+$('prev').onclick=()=>show(active-1);
+$('next').onclick=()=>show(active+1);
+show(active);
+</script></html>
